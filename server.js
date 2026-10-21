@@ -1084,6 +1084,54 @@ app.post('/api/admin/upload-image', requireAuth, upload.single('image'), async (
     res.status(500).json({ error: 'Upload failed' });
   }
 });
+// ── ZAPIER WEBHOOK — Auto-sync Google Reviews ──────────────
+app.post('/api/webhooks/google-review', async (req, res) => {
+  try {
+    const secret = req.headers['x-webhook-secret'];
+    if (secret !== process.env.WEBHOOK_SECRET) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const { name, rating, text, images, publishedAtDate } = req.body;
+
+    if (!name || !rating) {
+      return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    // Check for duplicate
+    const existing = await Review.findOne({
+      name: name.trim(),
+      source: 'google',
+      message: (text || '').trim().slice(0, 50)
+    });
+
+    if (existing) {
+      return res.json({ success: true, message: 'Duplicate — skipped' });
+    }
+
+    await Review.create({
+      id: 'rev_' + uuidv4().slice(0, 8),
+      name: sanitizeHtml(name.trim(), { allowedTags: [], allowedAttributes: {} }),
+      phone: '',
+      rating: parseInt(rating),
+      message: sanitizeHtml((text || '').trim(), { allowedTags: [], allowedAttributes: {} }),
+      product: 'HOK Computers',
+      status: 'approved',
+      verifiedBuyer: true,
+      images: images || [],
+      source: 'google',
+      submittedAt: publishedAtDate || new Date().toISOString()
+    });
+
+    console.log(`✅ New Google review synced: ${name}`);
+    res.json({ success: true, message: 'Review synced successfully' });
+
+  } catch (err) {
+    console.error('Webhook error:', err);
+    res.status(500).json({ error: 'Failed to sync review' });
+  }
+});
+
 
 // ── 404 ───────────────────────────────────────────────────
 app.use((req, res) => {
