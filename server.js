@@ -458,13 +458,64 @@ app.get('/api/products/new-arrivals', async (req, res) => {
   }
 });
 
-app.get('/api/products/:id', async (req, res) => {
+const escapeHtml = s => String(s ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+app.get('/product/:id', async (req, res) => {
   try {
+    let html = fs.readFileSync(path.join(__dirname, 'public', 'product.html'), 'utf8');
     const product = await Product.findOne({ id: req.params.id });
-    if (!product) return res.status(404).json({ error: 'Product not found' });
-    res.json(product);
+    if (!product) return res.status(404).send(html);
+
+    const base = 'https://www.hokcomputers.ng';
+    const url = `${base}/product/${product.id}`;
+    const specs = product.specs || {};
+    const specLine = [specs.cpu, specs.ram, specs.storage, specs.display, specs.condition]
+      .filter(Boolean).join(', ');
+    const price = Number(product.price).toLocaleString('en-NG');
+    const title = `${product.name} Price in Nigeria | Buy in Ilorin | HOK Computers`;
+    const desc = `Buy ${product.name} (${specLine}) at HOK Computers, Ilorin for ₦${price}. ${product.warranty || '6 Months'} warranty and delivery across Nigeria.`;
+    const images = [product.image, ...(product.images || [])].filter(Boolean);
+
+    const schema = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.name,
+      image: images,
+      description: desc,
+      brand: { '@type': 'Brand', name: product.brand },
+      itemCondition: specs.condition === 'New'
+        ? 'https://schema.org/NewCondition'
+        : 'https://schema.org/UsedCondition',
+      offers: {
+        '@type': 'Offer',
+        url,
+        priceCurrency: 'NGN',
+        price: product.price,
+        availability: product.stock === 'Out of Stock'
+          ? 'https://schema.org/OutOfStock'
+          : 'https://schema.org/InStock',
+        seller: { '@type': 'Organization', name: 'HOK Computers' }
+      }
+    };
+
+    const head = `
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(desc)}"/>
+<link rel="canonical" href="${url}"/>
+<meta property="og:type" content="product"/>
+<meta property="og:title" content="${escapeHtml(title)}"/>
+<meta property="og:description" content="${escapeHtml(desc)}"/>
+<meta property="og:url" content="${url}"/>
+${images[0] ? `<meta property="og:image" content="${escapeHtml(images[0])}"/>` : ''}
+<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`;
+
+    html = html.replace(/<title>[\s\S]*?<\/title>/i, '').replace('</head>', head + '\n</head>');
+    res.send(html);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch product' });
+    console.error('Product page error:', err);
+    res.status(500).send('Server error');
   }
 });
 
@@ -1131,6 +1182,26 @@ app.post('/api/webhooks/google-review', async (req, res) => {
     res.status(500).json({ error: 'Failed to sync review' });
   }
 });
+
+
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const base = 'https://www.hokcomputers.ng';
+    const products = await Product.find({}, 'id updatedAt createdAt').lean();
+    const pages = ['/', '/products', '/reviews', '/about']
+      .map(p => `<url><loc>${base}${p === '/' ? '' : p}</loc></url>`).join('');
+    const items = products.map(p => {
+      const d = (p.updatedAt || p.createdAt || '').slice(0, 10);
+      return `<url><loc>${base}/product/${p.id}</loc>${d ? `<lastmod>${d}</lastmod>` : ''}</url>`;
+    }).join('');
+    res.type('application/xml').send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages}${items}</urlset>`
+    );
+  } catch (err) {
+    res.status(500).end();
+  }
+});
+
 
 
 // ── 404 ───────────────────────────────────────────────────

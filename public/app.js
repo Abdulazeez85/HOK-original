@@ -534,8 +534,7 @@ function buildCard(p, i = 0) {
         <div class="p-brand">${p.brand}</div>
         ${getTierBadge(p.price)}
 
-        <div class="p-name">${p.name}</div>
-        <div class="p-specs">${specsText}</div>
+<div class="p-name"><a href="/product/${p.id}" style="color:inherit;text-decoration:none" onclick="event.stopPropagation()">${p.name}</a></div>        <div class="p-specs">${specsText}</div>
         <div class="p-delivery">🚚 ${del.local || 'Free Delivery Across Nigeria '}</div>
        <div class="p-footer">
   <div class="p-price">${fmt(p.price)}</div>
